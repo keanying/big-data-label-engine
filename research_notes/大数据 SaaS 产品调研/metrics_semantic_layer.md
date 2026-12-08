@@ -277,3 +277,155 @@
 - 没有找到第三方独立研究量化「口径不一」造成的损失，或语义层带来的 ROI，现有数据均为厂商自述。
 - 字节、美团、快手指标平台公开演讲中关于物化策略（如按热度构建 cube、ROI 评估）的细节本次没有取到。
 - Gartner 关于语义层或指标平台的公开观点没有找到可引用来源。
+
+---
+
+## 六、专家做法与设计取舍（按功能/能力拆解：共识设计、分歧点、取舍维度、踩坑提醒）
+
+> 规则：每条事实都附来源。未找到来源的判断统一标注为【假设】，放在 Inferences 或 Gaps。「取舍维度」用缩写标注：性能 / 成本 / 一致性 / 权限 / 合规 / 易用性。
+
+### Takeaway
+领先产品在以下几点上已有共识：
+1. 指标只定义一次，按查询动态组合维度；
+2. 在引擎或语义层内部解决 join 扇出导致的重复计算；
+3. 时间维度声明原生粒度，只允许向上卷；
+4. 区分可加和不可加度量，以决定能否命中预聚合；
+5. 物化对用户透明（自动路由和改写）；
+6. API 层统一鉴权、分页、超时和配额。
+
+主要分歧有四处：
+- join 路径在定义时固定，还是在查询时选择；
+- 接口以 SQL 为主，还是以结构化 JSON 或 GraphQL 为主；
+- 治理是强流程（审批制），还是「核心指标集中、长尾自助」；
+- 物化是用户配置，还是系统自动。
+
+从业者反复提醒的坑：扇出或深坑导致的重复计数；不可加指标（去重计数、均值、比率）被错误二次聚合；口径变更后下游不同步；流程过重导致业务绕开平台；共享凭证无法追责；预聚合覆盖不全时查询失败或结果陈旧。
+
+### Cited Findings
+
+**1. 指标元模型：分层定义（原子 → 派生 → 复合）**
+- 共识：
+  - 国内采用「派生 = 原子 + 业务限定 + 统计周期 + 统计粒度」，派生指标唯一归属一个原子指标；— [Dataphin](https://help.aliyun.com/zh/dataphin/semimanaged-v4/user-guide/new-derived-indicator)
+  - Aloudata 采用「基础 → 派生（业务限定/时间限定/衍生方法）→ 复合」；— [Aloudata CAN Docs](https://docs.can.aloudata.com/en/user-guide/metric-definition/metrics/metric-overview.html)
+  - dbt 用 simple/ratio/cumulative/derived/conversion 五类，用 `input_metrics`/`input_metric` 建立依赖。— [dbt Docs](https://docs.getdbt.com/docs/build/metrics-overview)
+- 专家建议：命名按「原子指标 + 业务限定 + 统计维度」规则，并由系统强制执行；每个指标绑定模型、字段和计算逻辑。 — [人人都是产品经理，数据干饭人，2021-06-21](https://www.woshipm.com/data-analysis/4735783.html)
+- 分歧（组合方式）：Databricks 主张「组合而非复制」，metric view 可以作为其他 metric view 的构件，度量能在表达式中组合（如 tickets per sale），也能跨独立治理的视图在查询时 join。 — [Databricks: Design principles for composable metrics, 2026-12-03](https://databricks.com/blog/beyond-semantic-model-composable-metrics-ai-agents)
+- 取舍（一致性 vs 易用性）：分层越严格，口径越统一，但新增需求的上线流程越长。见第 7 点。
+
+**2. Join 安全：扇出（fan trap）与深坑（chasm trap）**
+- 问题定义：
+  - 一对多 join 会在聚合前复制行，使可加度量被悄悄放大；— [MiniML docs: Fan-out caveat](https://unpkg.com/miniml@1.0.19/documentation/fanout.md)
+  - Chasm trap 是同一父表下两条一对多分支相乘，例如某商品 3 笔销售和 2 笔退货 join 后得到 6 行。— [Coginiti glossary](https://coginiti.co/glossary/fan-chasm-traps/)
+- 各家解法（分歧）：
+  - Looker：symmetric aggregates，要求每个被 join 的 view 有主键，并按主键哈希去重；— [MiniML comparison](https://app.unpkg.com/miniml@1.0.19/files/documentation/fanout.md)
+  - Databricks：度量携带「源行身份」，每个源行在每个分组中最多贡献一次，对一对多、多对一、多对多都成立；— [Databricks 2026-12-03](https://databricks.com/blog/beyond-semantic-model-composable-metrics-ai-agents)
+  - Coginiti：声明基数，各事实先在自身粒度聚合再合并；— [Coginiti](https://coginiti.co/glossary/fan-chasm-traps/)
+  - Cube：社区实践是把风险指标放进 bridge cube。— [Substack: The bridge of Puppini](https://davidsj.substack.com/p/the-bridge-of-puppini)
+- 踩坑：并非所有实现都覆盖这些场景。有一份 Snowflake 语义视图草案把扇出/深坑安全和多对多遍历留作后续工作；学术界（Columbia）也把 join 引起的「聚合一致性问题」列为语义层的系统性错误。 — [Google Doc spec draft](https://docs.google.com/document/d/1bEuIb2eUpwesi6cIZ5FOkXMQDh7KAPIjZsWchmLgOAk/export?format=pdf)；[Huang et al.](https://typeset.io/pdf/aggregation-consistency-errors-in-semantic-layers-and-how-to-1wbvptxq.pdf)
+- 取舍（定义时 join vs 查询时 join，一致性 vs 灵活性）：
+  - 在 YAML 中定义 join 会固定唯一路径，适合只有一种关联方式的场景；
+  - 关系约束（relationship constraints）只描述可能的 join，在查询时选择，适合角色扮演维度或多路径场景；
+  - 但关系约束目前对角色扮演维度和路径歧义处理不佳，处于 Beta。
+  — [Databricks 2026-12-03](https://databricks.com/blog/beyond-semantic-model-composable-metrics-ai-agents)
+
+**3. 时间语义：粒度、累计与窗口**
+- 共识：
+  - 时间维度声明原生 `granularity`，查询只能上卷到更粗或相同的粒度；累计指标用 `window`/`grain_to_date`；— [dbt Docs](https://docs.getdbt.com/docs/build/metrics-overview)
+  - Databricks window measures 支持移动平均、同环比、累计；— [Databricks Docs](https://docs.databricks.com/gcp/metric-views)
+  - Aloudata 的 API 支持「近 N 日、本年至今」等快捷时间限定，以及 `refMetric + period` 通用写法。— [Aloudata API 时间限定语法](https://docs.can.aloudata.com/API-%E6%97%B6%E9%97%B4%E9%99%90%E5%AE%9A%E8%AF%AD%E6%B3%95%E8%AF%B4%E6%98%8E.html)
+- 踩坑：Databricks 把 window 度量和半可加（semi-additive）度量的进一步支持列为未来工作，说明这类指标在头部产品中也仍不完善。 — [Databricks 2026-12-03](https://databricks.com/blog/beyond-semantic-model-composable-metrics-ai-agents)
+- 相关参数：dbt 提供 `non_additive_dimension`（用于余额、库存等半可加场景）和 `join_to_timespine`/`fill_nulls_with`（补齐无数据日期）。 — [dbt Docs](https://docs.getdbt.com/docs/build/metrics-overview)
+
+**4. 查询接口形态**
+- 分歧：
+  - Databricks 主张以 SQL 为共享接口：防重复的逻辑放在 SQL 引擎里，任何生成 SQL 的工具（包括 Agent）都能获得同样的度量语义；— [Databricks 2026-12-03](https://databricks.com/blog/beyond-semantic-model-composable-metrics-ai-agents)
+  - Cube 同时提供 JSON REST（`/v1/load`）、GraphQL（`/graphql`）和 SQL API（`/v1/cubesql`）；— [Cube Docs](https://docs.cube.dev/reference/core-data-apis/rest-api)
+  - dbt 提供 JDBC（Arrow Flight SQL）和 GraphQL；— [dbt JDBC](https://docs.getdbt.com/docs/dbt-apis/sl-jdbc)
+  - Looker Open SQL Interface 用 JDBC 暴露 LookML，但限制较多：度量要用 `AGGREGATE()` 包裹，不支持窗口函数和子查询。— [Looker Docs](https://docs.cloud.google.com/looker/docs/sql-interface?hl=en)
+- 取舍（易用性/生态 vs 可控性）：SQL 接口便于 BI 和 Agent 接入，但需要额外限制 SQL 子集（参见 Looker 的限制）；结构化 JSON 便于做参数校验、权限注入和计费，但 BI 工具需要专门适配。
+
+**5. 物化、预聚合与缓存**
+- 共识：物化对用户透明，系统自动匹配和改写。
+  - Databricks：自动预聚合、增量刷新、查询改写，处于 Preview；— [Databricks 2026-04-02](https://www.databricks.com/blog/redefining-semantics-data-layer-future-bi-and-ai)
+  - Cube：查询匹配到最新的预聚合就用它，否则回源。— [Cube Docs: Using pre-aggregations](https://docs.cube.dev/docs/pre-aggregations/using-pre-aggregations)
+- 可加性决定能否复用（关键设计约束）：
+  - sum、count、min、max、`countDistinctApprox` 可以二次聚合；
+  - avg 和精确 `countDistinct` 不能从部分汇总结果重算，永远不会使用聚合索引。
+  — [Cube Docs](https://docs.cube.dev/docs/pre-aggregations/using-pre-aggregations)
+- 增量刷新：
+  - `partition_granularity` 按时间分区；`incremental: true` 加 `update_window` 只重建近期分区；
+  - 默认 refresh key 是 `every: 1 hour`，也可以用 SQL 结果变化触发重建；
+  - 建议用较少、较大的分区，因为分区过多会导致构建排队，索引数量还会成倍放大分区数。
+  — [Cube Docs](https://docs.cube.dev/docs/pre-aggregations/using-pre-aggregations)
+- 取舍（性能 vs 成本 vs 新鲜度）：
+  - 预聚合换来更快的查询和更低的数仓负载，代价是构建时间、存储，以及两次刷新之间的数据陈旧；
+  - 每加一个索引或分区都会增加构建成本；
+  - 新版本在 compaction 完成前可能更慢。
+  — [Cube Docs](https://docs.cube.dev/docs/pre-aggregations/using-pre-aggregations)
+- 踩坑：rollup-only 模式下，如果预聚合覆盖不全，查询会直接报错；单节点部署中未命中的查询会失败。 — [Cube Docs](https://docs.cube.dev/docs/pre-aggregations/using-pre-aggregations)
+- 缓存策略：有 `stale-if-slow`、`stale-while-revalidate`、`must-revalidate`、`no-cache` 四档，本质是在新鲜度与延迟之间按请求选择。 — [Cube REST API](https://docs.cube.dev/reference/core-data-apis/rest-api)
+- 商业化信号：Aloudata 把指标加速作为需要开通的附加模块（据搜索摘要），Databricks 的物化仍是 Preview，说明自动物化通常是高阶或付费能力。 — [Aloudata Docs（搜索摘要）](https://docs.can.aloudata.com/en/user-guide/metric-definition/overview.html)；[Databricks](https://www.databricks.com/blog/redefining-semantics-data-layer-future-bi-and-ai)
+
+**6. API 服务化（发布为数据 API）**
+- 共识流程（DataWorks）：
+  - 生成：向导模式或脚本模式（MyBatis 动态 SQL）；
+  - 配置参数：类型、位置、必填、默认值；
+  - 分页：默认上限 2000，独享资源组每页最多 10000；
+  - 超时：30s，独享资源组加专享网关时 90s；
+  - 前置/后置过滤器；
+  - 测试 → 提交版本 → 审批 → 发布到 API 网关。
+  — [DataWorks 脚本模式](https://help.aliyun.com/zh/dataworks/user-guide/create-an-api-by-using-the-code-editor)
+- 长查询：Cube 用 HTTP 200 + 「Continue wait」长轮询，客户端重试同一查询。官方提醒 `continueWaitTimeout` 只是缓解，应优先解决根因（重查询或并发上限）；不再重试的查询会被标记为 orphaned。 — [Cube REST API](https://docs.cube.dev/reference/core-data-apis/rest-api)
+- 踩坑：DataWorks 中无请求参数的 API 必须开分页；开分页后 SQL 里的 limit 失效（容易误以为 limit 生效）；私有可见范围的 API 不能授权给他人。 — [DataWorks 脚本模式](https://help.aliyun.com/zh/dataworks/user-guide/create-an-api-by-using-the-code-editor)
+
+**7. 鉴权与权限**
+- DataWorks 数据服务支持两种认证：
+  - 简单身份认证（AppCode），明文传输，官方要求必须用 HTTPS；
+  - 签名认证（AppKey + AppSecret），对请求要素做哈希签名，计算复杂，官方建议用 SDK。
+  — [DataWorks: 调用 API](https://help.aliyun.com/zh/dataworks/user-guide/call-an-api)；[API 网关: AppCode 简单认证](https://help.aliyun.com/en/api-gateway/traditional-api-gateway/user-guide/call-an-api-operation-by-using-an-appcode)；[GetDataServiceApplication](https://help.aliyun.com/zh/dataworks/api-getdataserviceapplication)
+- 踩坑（权限/合规）：发布 API 时系统会自动创建与工作空间同名的 App，工作空间成员共享同一组 AppKey/AppSecret/AppCode。这样配置简单，但无法区分调用人，凭证泄露会影响整个工作空间。 — [DataWorks: Call an API（英文）](https://help.aliyun.com/en/dataworks/user-guide/call-an-api)
+- 语义层做法：Cube 用 JWT 携带 security context，在 `queryRewrite` 中注入行级过滤，并用 API scope 区分 meta/data/sql/graphql/jobs；dbt 使用限定权限的 service token（Semantic Layer Only / Metadata Only）。 — [Cube REST API](https://docs.cube.dev/reference/core-data-apis/rest-api)；[dbt GraphQL](https://docs.getdbt.com/docs/dbt-apis/sl-graphql.md)
+- 取舍（易用性 vs 安全/合规）：AppCode 集成最简单，但安全性最低；AK/SK 签名安全，但接入复杂；JWT 能携带租户和行级上下文，适合嵌入式与多租户 SaaS。
+
+**8. 计量与配额**
+- dbt：每个渲染或执行 SQL 的成功请求至少计 1 个 queried metric，即使没有返回数据；元数据请求不计。 — [dbt pricing docs](https://docs.getdbt.com/docs/platform/billing/how-pricing-works)
+- Cube：按套餐设每日计算请求上限（Free 1,000；Starter 10K/50K；Premium 不限），席位分 Developer/Explorer/Viewer 三种角色，SLA 分 99.95%/99.99% 两档。 — [Cube pricing](https://cube.dev/pricing)
+- 取舍（成本可预测 vs 使用积极性）：按调用计量让成本透明，但可能抑制探索性使用；按席位计费可预测，但与算力成本脱钩。Cube 的做法是「席位 + 部署/缓存按小时」的混合模式。 — [Cube pricing](https://cube.dev/pricing)
+
+**9. 治理流程：集中管控 vs 自助效率**
+- 从业者观点：
+  - 指标管理平台是统一口径的「有效工具」，但代价是「流程的冗长和效率问题」；
+  - 规范化与自助 BI 存在冲突，强规范会损害时效；
+  - 价值依赖长期积累，见效慢。
+  — [人人都是产品经理 2021-06-21](https://www.woshipm.com/data-analysis/4735783.html)
+- 口径不一的根因：同名不同义、同义不同名、定义模糊或循环、逻辑不准（例如各平台 UV 去重键不同：UnionID/DeviceID/loginkey）、溯源只能翻代码。 — [人人都是产品经理](https://www.woshipm.com/data-analysis/4735783.html)
+- 建议做法：
+  - 公共、跨业务的指标集中管理，临时或长尾需求走自助 BI 或 SQL；
+  - 指标字典线上化、可搜索；
+  - 复用公司统一的血缘能力，不单独再建一套。
+  — [人人都是产品经理](https://www.woshipm.com/data-analysis/4735783.html)
+- 踩坑：
+  - 把每个临时活动指标都强制走完整流程；
+  - 把标准化当作一次性工程；
+  - 指望平台本身解决口径争议，而没有明确的 owner。
+  — [人人都是产品经理](https://www.woshipm.com/data-analysis/4735783.html)
+- 传统指标目录只是静态元数据（只记录来源字段），业务逻辑变化后引用方不会同步更新；快手按业务线划分数据域，由「数据管家」负责口径审批和授权。 — [搜索摘要转述：besthub.dev 快手指标中台（2024-10-26，正文需登录，未逐字核实）](https://www.besthub.dev/articles/kuaishou-metric-middle-platform-design-architecture-and-practices-9146ec874230)；[帆软博客（厂商）](https://www.fanruan.com/blog/article/1787308/)
+- Databricks 的新主张：「治理与分析范围分离」——建模者只定义指标和关系，Agent/BI 在查询时自选组合，建模者不必预料所有组合；传统语义模型面对 Agent 时会走向「模型过大」或「大量重叠模型」两种极端。 — [Databricks 2026-12-03](https://databricks.com/blog/beyond-semantic-model-composable-metrics-ai-agents)
+
+**10. 开放标准与互操作**
+- OSI / Apache Ossie 的目标是消除跨工具「语义漂移」；首版规范在 2026 年初发布（v0.1，Apache 2.0）。 — [dbt Labs 2026-01-29](https://www.getdbt.com/blog/the-osi-spec-updates)；[Tableau](https://www.tableau.com/blog/ending-semantic-drift-unified-business-logic-foundation)；[Apache Ossie](https://ossie.apache.org/updates/)
+- 踩坑：数仓原生语义对象之间不能互查（厂商评论）。 — [Colrows](https://colrows.com/blogs/snowflake-semantic-views-vs-databricks-metric-views/)
+
+### Inferences（【假设/推断】以下为基于上方引用的推理，非直接来源事实，需验证）
+- 【假设】对我们产品，「动态查询 API」应只开放可加度量的任意维度组合；不可加指标（精确去重、均值、比率）要么在查询时按分子和分母分别聚合再相除，要么限制只在预定义粒度可查。依据是 Cube 关于不可加度量不能复用预聚合的说明，以及 dbt 的 ratio 类型把分子分母分开定义。
+- 【假设】「固定数据集 ID」可以看作「对一个查询定义的物化 + 版本冻结」，复用预聚合的分区、增量刷新和 refresh key 机制（参照 Cube），并对外暴露 `snapshot`（分区）参数（参照 DataWorks 用 `dt` 作为请求参数）。
+- 【假设】默认不要像 DataWorks 那样让工作空间共享一组凭证，应按「调用方应用」签发独立凭证，以便审计和限流到人或应用，这是针对已知踩坑的规避。
+- 【假设】join 安全（扇出防护）应作为 MVP 必备而非高阶功能，否则动态查询 API 会在多表场景下静默返回错误数字，直接破坏「统一口径」的产品承诺。
+- 【假设】治理可以分两层：「认证指标」走审批、版本和血缘通知，并允许对外 API 发布；「个人/草稿指标」只能在工作空间内查询，不能发布为对外 API。这对应专家「公共指标集中、长尾自助」的建议。
+
+### Gaps
+- 没有找到字节、美团、快手指标平台公开演讲的正文（快手文章正文需登录），无法引用其物化选择、路由、QPS 等一手数字。
+- Snowflake 工程博客「Why we need semantic views」返回 403，未能取证其列出的具体计算错误类型。
+- 没有找到对「按指标数计费」或「按 API 调用计费」客户接受度的独立调研。
+- 没有找到 Cube lambda pre-aggregation（实时 + 批）机制的详细文档。
+- 国内数据服务产品（WeData、DataLeap）的限流阈值、SLA 条款没有取得一手文档。
