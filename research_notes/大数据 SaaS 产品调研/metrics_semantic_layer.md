@@ -56,7 +56,7 @@
 
 **AtScale**
 - AtScale 2024-06 推出基于消耗量的灵活定价和免费试用（旧信息）。 — [BusinessWire 2024-06-06](https://www.businesswire.com/news/home/20240606134196/en/)
-- 入选 GigaOm 2025 Semantic Layer Radar 的 Leader / Fast Mover（厂商自述）。 — [搜索结果汇总，见 AtScale 新闻](https://snowflake.atscale.com/?p=28366)
+- 入选 GigaOm 2025 Semantic Layer Radar 的 Leader / Fast Mover（厂商自述；据搜索摘要，未打开原文核实）。 — [搜索结果汇总，见 AtScale 新闻](https://snowflake.atscale.com/?p=28366)
 
 **Looker / LookML**
 - Google 于 2024-08 发布 Looker **Open SQL Interface** 和通用 JDBC 驱动，把 LookML 模型以数据库 schema 的形式暴露给 Tableau、ThoughtSpot、Mode 等工具。查询语法为 GoogleSQL，度量必须包在 `AGGREGATE()` 函数里；不支持窗口函数和子查询。连接器只支持基于 BigQuery 的 LookML 模型。 — [Google Cloud blog: Opening up the Looker semantic layer](https://cloud.google.com/blog/products/business-intelligence/opening-up-the-looker-semantic-layer)；[Looker Docs: SQL interface](https://docs.cloud.google.com/looker/docs/sql-interface?hl=en)
@@ -80,7 +80,7 @@
 - 消费端：AI/BI Dashboards、Genie、Notebook、SQL，以及 Sigma（实时查询）、Omni/Collibra（双向同步）；Tableau（2026 年末）和 ThoughtSpot 已宣布计划支持。 — [Databricks blog](https://www.databricks.com/blog/redefining-semantics-data-layer-future-bi-and-ai)
 - 第三方观点：Snowflake 语义视图和 Databricks 指标视图不能互相查询（Colrows 博客，属厂商评论）。 — [Colrows comparison](https://colrows.com/blogs/snowflake-semantic-views-vs-databricks-metric-views/)
 
-### Inferences
+### Inferences（【假设/推断】以下为基于上方引用的推理，非直接来源事实，需验证）
 - 跨厂商的最小公共建模集合是：数据集/逻辑表、实体/关系（join 路径）、维度（含时间维与原生粒度）、度量/事实，以及指标类型（简单、比率、累计/窗口、派生/表达式、转化）。我们的「统一指标」元模型可以直接对齐 OSI 的五类构件（datasets / metrics / dimensions / relationships / context），以便将来导入导出，兼容 dbt、Snowflake、Databricks。
 - 「动态查询 API」的主流协议形态有三种：结构化 JSON（Cube `/v1/load` 风格：measures + dimensions + timeDimensions + filters）、GraphQL、类 SQL（JDBC/Arrow Flight SQL/Postgres wire，度量用 `MEASURE()`/`AGGREGATE()` 包装）。SaaS 产品建议优先做 JSON REST，再加 SQL/JDBC 方便 BI 接入。
 - Cube 的「Continue wait」长轮询和 Databricks 的「物化 + 透明改写」，分别对应「异步查询」和「自动加速」两个关键设计点。前者在 API 层解决超时，后者在引擎层解决成本和延迟。
@@ -121,8 +121,8 @@
   — [Aloudata CAN Docs: Metric overview](https://docs.can.aloudata.com/en/user-guide/metric-definition/metrics/metric-overview.html)
 - 「指标定义」覆盖定义、开发、发布、变更管理、下线的完整生命周期，对象包括数据集、维度和指标。 — [Aloudata CAN Docs: Metric definition overview](https://docs.can.aloudata.com/en/user-guide/metric-definition/overview.html)
 - 查询 API 支持时间限定的快捷写法（近 N 日、本日至今、当前、本年至今），也支持通用写法：在 `metricDefinitions` 中用 `refMetric` 加 `period` 引用基础指标、设定时间范围。这意味着可以在 API 调用时临时组合出派生指标。 — [Aloudata CAN: API 时间限定语法说明](https://docs.can.aloudata.com/API-%E6%97%B6%E9%97%B4%E9%99%90%E5%AE%9A%E8%AF%AD%E6%B3%95%E8%AF%B4%E6%98%8E.html)
-- 定义新指标时配置基础度量、业务限定和统计周期，系统在创建时**自动判重**，保证全平台口径唯一。 — [阿里云开发者社区：为什么说指标定义的过程本身就是治理过程](https://developer.aliyun.com/article/1752346)
-- 指标加速（物化）模块是需要单独开通的附加模块（据搜索摘要转述官方文档）。 — [Aloudata CAN Docs（搜索摘要）](https://docs.can.aloudata.com/en/user-guide/metric-definition/overview.html)
+- 定义新指标时配置基础度量、业务限定和统计周期，系统在创建时**自动判重**，保证全平台口径唯一（来自搜索摘要中某篇阿里云开发者社区文章的片段；抓取 1752346 号文章（2026-07-31）时正文未加载，无法逐字核实，引用强度：弱）。 — [阿里云开发者社区：为什么说指标定义的过程本身就是治理过程](https://developer.aliyun.com/article/1752346)
+- 指标加速（物化）模块是需要单独开通的附加模块（据搜索摘要转述，原文为英文「The metric acceleration module is an add-on module. Contact Aloudata staff to enable it.」；具体页面未打开核实）。 — [Aloudata CAN Docs（搜索摘要）](https://docs.can.aloudata.com/en/user-guide/metric-definition/overview.html)
 - 厂商宣传数据：「减少 70% 以上指标开发维护成本」「TCO 节约可达 50%」「释放超过 1/3 服务器资源」。来自 2026-02-02 社区文章，正文未能抓取，无法确认是否专指 CAN，属于营销口径。 — [阿里云开发者社区 2026-02-02](https://developer.aliyun.com/article/1710005)
 - 获奖：DataFun 2025 年度「技术领先企业」，以及 Aloudata Agent 的 Data+AI 创新奖。 — [阿里云开发者社区](https://developer.aliyun.com/article/1711423)
 
@@ -137,7 +137,7 @@
 **腾讯云**
 - 腾讯云有 `QueryMetric` API：业务系统传入指标、维度和过滤条件获取指标计算结果，超时 30 秒。 — [腾讯云文档](https://cloud.tencent.com/document/product/1267/126123)
 
-### Inferences
+### Inferences（【假设/推断】以下为基于上方引用的推理，非直接来源事实，需验证）
 - 国内客户普遍熟悉「原子 / 派生 / 复合（衍生）」术语，产品界面建议沿用：原子指标（=基础度量，绑定数据集字段 + 聚合方式）→ 派生指标（+ 业务限定 + 时间周期 + 粒度/维度）→ 复合指标（表达式），再加上同环比、占比、排名等「衍生方法」模板。
 - Aloudata 的 `refMetric + period` 说明「查询时临时派生」可行。动态查询 API 可以支持两种形态：已发布指标的直接查询，以及基于原子指标即席组合的派生查询；后者需要权限和成本控制。
 - 「创建时判重」是解决口径不一的关键治理点：用原子指标 + 限定条件 + 周期的结构化签名做唯一性校验，比靠人工审核命名更可靠。
@@ -193,7 +193,7 @@
 - dbt：每个渲染或执行 SQL 的成功请求至少计 1 个 queried metric，即使没有返回数据；元数据请求不计费。这是「按 API 调用计量」的直接先例。 — [dbt Docs: How pricing works](https://docs.getdbt.com/docs/platform/billing/how-pricing-works)
 - Cube 定价页把「Compute request limit（daily）」作为套餐限额：Free 1,000/日，Starter 10K（共享）/50K（专享），Premium 及以上不限。Premium 提供 99.95% SLA，Enterprise 提供 99.99% SLA。 — [Cube pricing](https://cube.dev/pricing)
 
-### Inferences
+### Inferences（【假设/推断】以下为基于上方引用的推理，非直接来源事实，需验证）
 - **两种交付形态的设计建议：**
   - **动态查询 API**（Cube/dbt/Aloudata 模式）：一个通用端点 `POST /metrics/query`，body 包含 metrics[]、dimensions[]、time（grain + range 或快捷周期）、filters[]、order/limit/分页。好处是不必为每个需求生成 API，缺点是成本不可控，需要配额、并发限制、超时转异步（类似 Continue wait 或 job_id 轮询），以及查询缓存/物化命中。
   - **固定数据集 ID**（DataWorks 模式的延伸）：用户在界面选好指标、维度、周期和过滤后「发布」为数据集，生成 `dataset_id` 和版本号。可选两种刷新策略：定时物化生成快照（`snapshot_id`/分区，如 `dt`），或每次实时计算但查询逻辑固定。调用 `GET /datasets/{id}?version=&snapshot=&pageNum=&pageSize=`。好处是口径冻结、可缓存、可计费、可设 SLA，适合下游系统对接。
@@ -237,7 +237,7 @@
 - **数势科技：** 数亿元 Pre-A，深创投领投。 — [投资界](https://news.pedaily.cn/202210/502026.shtml)
 - **Aloudata：** 2021 年天使轮（数千万元）和 Pre-A；红杉中国关联主体（深圳红杉瑞辰）持股 15%（36氪资料，可能未更新）。 — [36氪 PitchHub](https://pitchhub.36kr.com/project/2316509184395526)
 
-### Inferences
+### Inferences（【假设/推断】以下为基于上方引用的推理，非直接来源事实，需验证）
 - 适合我们 SaaS 的打包思路：平台费（工作空间/租户）+ 角色席位（开发者/分析师/只读）+ 用量（API 调用次数或 queried metrics、计算单元、物化存储）+ 高阶能力档位（SLA 99.95%/99.99%、SSO/审计、私有网络、专享资源组）。「按指标数」计费在调研中没有出现，市场上主流是按查询次数或算力计费。
 - 「固定数据集 ID」的成本可预测（物化一次、多次读取），可以设计为低单价、高并发档；「动态查询」按调用和算力计费，并设每日配额（参考 Cube Free 1,000/日、Starter 10K/50K/日）。
 - Snowflake 投 AtScale、Databricks 投 Cube，说明语义层是数仓厂商争夺 BI/AI 入口的战略位置。独立 SaaS 需要跨引擎能力，或绑定特定数据底座来构建护城河。
@@ -263,7 +263,7 @@
 - 数仓原生语义对象之间互不可查询（Colrows 观点），意味着多云或多引擎企业仍可能出现口径分裂。 — [Colrows](https://colrows.com/blogs/snowflake-semantic-views-vs-databricks-metric-views/)
 - Dataphin 的「设计即开发」和派生指标唯一归属原子指标的约束，体现了用强约束元模型防止口径分叉的治理思路；代价是需要先做数据域、业务过程等规范建模，治理前置成本较高。 — [Dataphin 文档](https://help.aliyun.com/zh/dataphin/semimanaged-v4/user-guide/new-derived-indicator)
 
-### Inferences
+### Inferences（【假设/推断】以下为基于上方引用的推理，非直接来源事实，需验证）
 - 我们产品的「统一指标」模块应内置以下治理机制：
   1. 结构化定义（原子 + 限定 + 周期 + 粒度）并做签名判重；
   2. 指标负责人、审批、版本和下线流程；

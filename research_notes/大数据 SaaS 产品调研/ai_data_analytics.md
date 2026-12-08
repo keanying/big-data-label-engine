@@ -301,3 +301,90 @@ MCP 已经成为数据平台向 Agent 开放能力的事实标准：
 - DeepSeek、Qwen、GLM 在 Text-to-SQL 上的直接对比成绩：没有找到。
 - 权限感知 RAG 的公开最佳实践或论文：没有专门检索到，只有 Snowflake 的文档证据。
 - 人机确认（HITL）对准确率和采用率影响的量化数据：没有找到。
+
+---
+
+## 6. 专家做法与设计取舍（按能力拆解：共识、分歧、取舍、坑点）
+
+### Takeaway
+领先产品和资深实践者有一个共识：可信度要靠受治理的上下文（语义层、可信示例、受控 join 路径）来保证，并且要“少工具、多固定步骤”。单靠更强的模型、更开放的 Agent 达不到。分歧主要在三点：语义层要做多重（重建模派 vs 轻量 markdown 或宽表派），Text-to-SQL 兜底放得多开，以及语义层的权限按谁的身份执行。实践者反复警告的头号坑是：SQL 能跑通、结果看似合理，但答案是错的（执行准确 ≠ 语义准确）。
+
+### Cited Findings
+
+**6.1 问数主路径：语义层优先 vs Text-to-SQL**
+- 共识：问题落在语义层范围内时走语义层，否则回落 Text-to-SQL。路由顺序为“先看语义层能否答 → 再看小改模型能否补上 → 最后用 Text-to-SQL”。KPI、董事会、审计类问题只走语义层。— [dbt 2026](https://docs.getdbt.com/blog/semantic-layer-vs-text-to-sql-2026)
+- 国内路线划分：“语义层/指标体系”路线在既有指标范围内回答相对稳健，以门禁校验抑制幻觉，并能自动派生同环比，代价是前期要建指标体系，适合口径争议已影响决策的中大型企业。“云上数据栈”路线见效快，但问题范围容易被数据集或宽表框住，例如字节 Data Agent 的能力边界取决于宽表覆盖度。“NL2SQL/Data Agent”路线可直连数仓，跨数据源。— [新浪财经：智能问数四条技术路线](https://cj.sina.com.cn/articles/view/7761307018/1ce9c258a00101m4wp)
+- 分歧：语义层要做多重？
+  - 重建模派：dbt 用 MetricFlow 建模，补了 3 个模型才覆盖所有问题。Aloudata 认为重语义建模反而最省钱。— [dbt](https://docs.getdbt.com/blog/semantic-layer-vs-text-to-sql-2026)；[Aloudata](https://developer.aliyun.com/article/1696146)
+  - 轻量派：只用 4KB markdown 语义说明就提升 17–23pp。— [arXiv 2604.25149](https://arxiv.org/abs/2604.25149)
+  - Genie：用 Agent 级 knowledge store（描述、同义词、join、SQL 表达式），不改中心元数据。— [Genie concepts](https://docs.databricks.com/aws/en/genie/concepts)
+- 取舍：语义层带来一致性、可溯源和较低的推理成本，代价是覆盖率和建模工作量。多跳问题在 MetricFlow 上得 0%，需要追加建模。— [dbt](https://docs.getdbt.com/blog/semantic-layer-vs-text-to-sql-2026)
+- 坑点：“100% 准确”只是 MQL→SQL 编译环节的准确，端到端还取决于意图映射。— [Aloudata 文章](https://developer.aliyun.com/article/1691340)（厂商自述）
+- 坑点：同一指标必须在 ChatBI、驾驶舱、报表、订阅邮件里给出同一个数字，口径应集中定义在一处。— 来源为一篇 ChatBI 实践文章，出自同一批搜索结果（候选：[woshipm](https://www.woshipm.com/ai/6349595.html)、[CSDN](https://gitcode.csdn.net/6a15016f10ee7a33f2751f0c.html)）。具体是哪一篇未核实，原文未能打开
+
+**6.2 上下文与元数据接入（Grounding）**
+- 共识：不要只喂原始 DDL。要显式提供表关系和允许的 join 路径、列提示，以及反映真实用法的示例查询，并预先选出相关表。— [Google Cloud 技术博客（经 Bytebase 汇总）](https://cloud.google.com/blog/products/databases/techniques-for-improving-text-to-sql)；[Bytebase](https://www.bytebase.com/blog/enterprise-text-to-sql/)
+- LinkedIn 的做法：把 schema、文档、查询日志、公司黑话构建成知识图谱，并用一个 researcher agent 修正表名和列名幻觉。— [arXiv 2507.14372](https://arxiv.org/html/2507.14372v1)
+- 坑点：原始数据里常见同义字段重复、注释质量不稳定、同一指标在不同链路口径不一，会导致 SQL 漂移。— 来源为同一批搜索结果中的一篇 CSDN 实践文章，具体 URL 未核实（候选：[CSDN](https://damodev.csdn.net/6a5d9d93662f9a54cb910619.html)）。另见 [woshipm](https://www.woshipm.com/ai/6349595.html)，该文主张“执行准确 ≠ 语义准确”，例如 SQL 能跑通，但漏掉了退款或未确认订单
+- 坑点：全 schema 塞进上下文在大库上不可行。— [dbt](https://docs.getdbt.com/blog/semantic-layer-vs-text-to-sql-2026)
+- 取舍：Agent 自主探索 schema（AutoLink、ReFoRCE）适合未知的大 schema，但步数多、成本高、行为难预测；预置知识则需要维护成本。— [AutoLink](https://arxiv.org/pdf/2511.17190)；[ReFoRCE](https://arxiv.org/pdf/2502.00675)；[OpenAI 内部 data agent](https://openai.com/index/inside-our-in-house-data-agent/)（经 Bytebase 汇总）
+
+**6.3 Agent 编排：开放 vs 受控**
+- 共识趋势：做减法。Vercel 删掉约 80% 的 Agent 工具，换来更低的灵活性和更好的可推理性。OpenAI 内部 data agent 收窄范围、减少路径、增加固定步骤，因为路径多会导致不可预测、难调试，相似问题生成不同 SQL。— [Vercel](https://vercel.com/blog/we-removed-80-percent-of-our-agents-tools)；[OpenAI](https://openai.com/index/inside-our-in-house-data-agent/)（均经 [Bytebase](https://www.bytebase.com/blog/enterprise-text-to-sql/) 汇总，原文未直接阅读）
+- Databricks 也强调 curated Genie Agents 加受治理的上下文，而不是通用 Agent 面对全库。— [Databricks Genie One](https://databricks.com/blog/genie-one-accuracy-why-curated-agents-need-governed-context)
+- 分歧：通用 Agent（a-Interact 式自主规划）在 BIRD-Interact 上成绩反而高于按协议对话（GPT-5：17.00% vs 8.67%），说明自主性有价值，但两者绝对值都很低。— [BIRD-Interact](https://arxiv.org/abs/2510.05318v2)
+- 坑点：单轮问答价值有限。长期价值在于拆解复杂问题、跨域归因、沉淀分析经验。— [新浪财经](https://cj.sina.com.cn/articles/view/7761307018/1ce9c258a00101m4wp)
+
+**6.4 歧义处理与人机确认（HITL）**
+- 共识：要把歧义当成一等问题处理，常见来源是聚合规则、过滤范围、指标定义。Oracle 的 SOMA-SQL 通过向数据库发定向探测查询，在多种 SQL 解释之间做选择。— [Oracle OCI 博客](https://blogs.oracle.com/cloud-infrastructure/oci-gen-ai-tops-spider-2-lite)（经搜索摘要）
+- 研究证据：系统通常能发现“有歧义”，但难以定位并解决 schema 层面的具体歧义来源；单个问题往往同时含有多个交互的歧义源（列和取值），多数基准没有覆盖这一点（CLARITY，ACL 2026 Industry）。— [ACL 2026 industry.86](https://aclanthology.org/2026.acl-industry.86.pdf)
+- 透明度共识：用户需要看到生成的 SQL，理解结果是怎么来的。“看起来合理但略有偏差”的结果最伤分析师的信任。— [Hex](https://hex.tech/blog/bitter-lessons-building-ai-in-hex-product-management/)（经 Bytebase 汇总）
+- 可信标记：Genie 对复用参数化示例 SQL 的回答标 “Trusted”。— [Genie](https://docs.databricks.com/aws/en/genie/concepts)
+- 坑点：演示阶段看“答得快”，生产阶段看口径一致、权限可控、结果可溯。— [新浪财经](https://cj.sina.com.cn/articles/view/7761307018/1ce9c258a00101m4wp)
+
+**6.5 权限与安全**
+- 共识：生成的查询必须受既有访问控制约束。Cortex Analyst 与 RBAC 集成，底层表的行访问策略和动态脱敏照常生效。— [Snowflake](https://docs.snowflake.com/en/user-guide/snowflake-cortex/cortex-analyst?lang=ja)
+- 共识：默认只读，限制可访问的表和列，对高风险操作加检查，记录“谁问了什么、执行了什么”。约束应内建在查询的构造方式里，不交给模型判断。— [Bytebase](https://www.bytebase.com/blog/enterprise-text-to-sql/)
+- 共识：MCP 服务和工具同样受 RBAC 和 OAuth 控制，写操作默认关闭。— [Snowflake MCP](https://snowflake.com/en/blog/managed-mcp-servers-secure-data-agents/)；[DataHub MCP](https://docs.datahub.com/docs/features/feature-guides/mcp)
+- 运营与使用分权：按主题划分角色。所有者可以改主题配置、知识库和权限；使用者只能在前台提问。角色映射到 AD 组或组织架构。— [CSDN 实践文章（搜索摘要）](https://aicoding.csdn.net/6a6875aa10ee7a33f29364e9.html)
+- 分歧：语义视图按 owner's rights 执行（用户无需底层表权限，体验好、管理集中），还是要求执行角色同时拥有底层表权限（更安全、配置更重）？Snowflake 文档两种说法都有。— [Snowflake best practices](https://docs.snowflake.com/en/user-guide/views-semantic/best-practices-dev)
+- 坑点：
+  - Agent 跑在权限过大的服务账号下，返回用户本不应看到的数据。— [Educative/Google Cloud 课程（搜索摘要）](https://www.educative.io/courses/forward-deployed-engineer/bigquery-and-text-to-sql)
+  - 自动建议的 verified queries 来自创建者可见的查询历史，存在越权暴露风险。— [Snowflake](https://docs.snowflake.com/en/user-guide/snowflake-cortex/cortex-analyst?lang=ja)
+
+**6.6 评测与线上监控**
+- 共识：
+  - 每个客户或空间维护自己的“问题 + 标准 SQL/结果”评测集，按结果集比对，每题准备多种问法。— [Genie benchmarks](https://docs.databricks.com/aws/en/genie/benchmarks)；[Cortex Analyst evaluations](https://docs.snowflake.com/en/user-guide/snowflake-cortex/cortex-analyst-evaluations)
+  - 不要把执行成功当作正确。要检查查询形态，留意缺失的过滤条件和可疑的 join。— [Bytebase](https://www.bytebase.com/blog/enterprise-text-to-sql/)
+- 线上监控：推理时通常没有参考 SQL，需要无标准答案的评估方法（STEF）。否则部署后准确率下降无从发现。— [Bytebase 搜索摘要引 STEF](https://arxiv.org/pdf/2604.28049)
+- 坑点：
+  - 公开基准标注错误率在 50% 以上，排名可能偏移 ±9 位，不能作为选型依据。— [arXiv 2601.08778](https://arxiv.org/abs/2601.08778)
+  - 团队没有已知答案的题集，无法衡量准确率。— [Educative](https://www.educative.io/courses/forward-deployed-engineer/bigquery-and-text-to-sql)
+
+**6.7 成本与延迟**
+- 共识：提高推理强度在语义层场景下收益很小。xhigh 每次 20 秒以上，high 约 8 秒，准确率无差别；Sonnet 4.6 在该任务上优于 Opus 4.6。— [dbt](https://docs.getdbt.com/blog/semantic-layer-vs-text-to-sql-2026)
+- 计费设计：阿里 DataWorks 用“按量 Credits（token、沙箱分钟、搜索次数）+ 席位包”，额度当月清零。— [DataWorks 计费](https://help.aliyun.com/zh/dataworks/dataworks-data-agent-agent-billing)
+- 火山海外版把“知识类增值服务”单独定价（$80k/年），高于基础服务（$23k/年）。— [BytePlus DataWind](https://docs.byteplus.com/ko/docs/DataWind/Billing_for_BytePlus_Product_and_Service)
+- 目录级 LLM 扫描的成本可能很高，Databricks 专门做了最多 75% 的扫描降本。— [Databricks](https://www.databricks.com/blog/find-sensitive-data-scale-data-classification-unity-catalog)
+
+**6.8 AI 目录与分类**
+- 共识：AI 出草稿，人工审核。生成描述用的模型不用于 PII 判定，PII 由专门的分类能力负责。— [Databricks AI comments](https://docs.databricks.com/aws/en/comments/ai-comments)；[Atlan](https://atlan.com/know/ai-agents-for-data-catalog/)
+- 坑点：缺乏对具体数据资产的深入理解时，生成的描述往往空泛甚至错误。— 来源为一篇实践者文章，出自搜索摘要，具体出处未核实（同批结果含 [Databricks answers](https://answers.databricks.com/llm-automate-data-documentation)、[Atlan](https://atlan.com/ai-powered-data-catalog/)）
+
+**6.9 部署与合规（中国）**
+- SaaS 调用已备案模型的应用走地方“登记”，自研模型对外服务走“备案”，并需公示模型名和备案号。— [简神律所](https://jianshenlaw.com/articles/generative-ai-filing-data-2026-jul-aug/)
+- 国内厂商普遍把私有化和信创作为卖点，例如百度 Sugar BI 局域网私有部署、腾讯云 ChatBI 本地化部署、北极九章强调信创。— [新浪财经](https://cj.sina.com.cn/articles/view/7761307018/1ce9c258a00101m4wp)
+
+### Inferences（推断/假设：基于上方引用的推理，非来源直接结论）
+- 【假设】对本 SaaS，推荐的默认设计取舍：
+  - 指标和标签走 DSL（确定性编译）；即席查询走受控 Text-to-SQL（限定在可见表内，带 join 白名单，只读，有成本上限）。
+  - 结果分三档展示：“认证口径 / 示例复用 / 探索生成”。
+  - 必须在执行前展示口径解释和可编辑的 DSL/SQL。
+  - 权限默认采用“调用者身份执行”。如果要支持 owner's rights 的共享语义视图，需显式配置并留审计记录。
+- 【假设】AI 层的验收指标应包括：客户自有评测集准确率、语义层覆盖率（可用 DSL 回答的问题占比）、澄清率、用户修改率、单次问答成本和 P95 延迟。只看准确率不够。
+- 【假设】“知识/语义建设服务”可以单独定价，参考火山把知识类增值服务单独标价的做法，同时也能覆盖实施成本。
+
+### Gaps
+- Uber、Pinterest、LinkedIn 等一手工程博客的准确率数字：本轮没有直接阅读原文。OpenAI、Vercel、Hex、Google 的细节来自 Bytebase 的二手汇总。
+- DataFun 等国内一线实践分享：没有检索到具体演讲内容。
+- 不同 HITL 设计（先确认后执行 vs 先执行后解释）对采用率的量化对比：没有找到。
